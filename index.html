@@ -1,0 +1,1279 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mock Trading </title>
+  <style>
+    /* ===========================
+       Theme & Layout
+       =========================== */
+    :root{
+      --bg:#071217;
+      --panel:#0f1620;
+      --muted:#98a0ad;
+      --accent:#19b37e;
+      --danger:#ff4d4f;
+      --glass: rgba(255,255,255,0.02);
+      --glass-2: rgba(255,255,255,0.03);
+      --font: Inter, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body{height:100%;margin:0;font-family:var(--font);background:linear-gradient(180deg,#071017 0%, #0b1116 100%);color:#e6eef6}
+    .app{display:grid;grid-template-rows:60px 1fr;min-height:100vh}
+    header{height:60px;display:flex;align-items:center;padding:0 18px;border-bottom:1px solid rgba(255,255,255,0.03)}
+    .brand{font-weight:800;font-size:16px;color:#fff}
+    .header-right{margin-left:auto;display:flex;align-items:center;gap:12px}
+
+    /* ===========================
+       Main layout
+       =========================== */
+    .main{display:grid;grid-template-columns:1fr 360px;gap:12px;padding:12px}
+    .chart-panel{background:var(--panel);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:12px;min-height:520px}
+    .chart-top{display:flex;justify-content:space-between;align-items:center}
+    .legend{display:flex;gap:8px;align-items:center}
+    .chart-canvas-wrap{position:relative;flex:1;display:flex;align-items:stretch}
+    canvas.chart{flex:1;border-radius:6px;background:linear-gradient(180deg,#081217,#071217);box-shadow:inset 0 1px 0 rgba(255,255,255,0.02)}
+    .y-axis{width:110px;padding-left:8px;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+    canvas.volume{height:72px;margin-top:10px;border-radius:6px}
+
+    /* ===========================
+       Sidebar and cards
+       =========================== */
+    .sidebar{display:flex;flex-direction:column;gap:12px}
+    .card{background:var(--panel);border-radius:8px;padding:10px}
+    .chip{padding:6px 8px;border-radius:6px;background:var(--glass);font-size:13px;color:var(--muted);cursor:pointer}
+    .btn{padding:8px 12px;border-radius:8px;border:0;cursor:pointer;font-weight:800}
+    .btn.up{background:linear-gradient(90deg,#09b26f,#14d791);color:#05210f}
+    .btn.down{background:linear-gradient(90deg,#ff5a7a,#ff2d6f);color:#fff}
+    .money{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:rgba(255,255,255,0.01);color:#e6eef6}
+
+    /* ===========================
+       Sentiment bar
+       =========================== */
+    .sentiment{display:flex;align-items:center;gap:12px;color:var(--muted);font-size:14px}
+    .sent-bar{height:14px;border-radius:999px;background:rgba(255,255,255,0.03);overflow:hidden;width:260px;position:relative}
+    .sent-up{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#06d38f,#0aa77e);width:50%;transition:width 0.15s linear}
+    .sent-down{position:absolute;right:0;top:0;bottom:0;background:linear-gradient(90deg,#ff8fb2,#ff4c80);width:50%;transition:width 0.15s linear}
+
+    /* ===========================
+       Result overlay
+       =========================== */
+    #resultOverlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;z-index:10001}
+    .res-box{width:420px;max-width:90%;height:220px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:900;font-size:28px;transform-origin:center;box-shadow:0 30px 90px rgba(0,0,0,0.6)}
+    .res-win{background:linear-gradient(180deg,#16a34a,#059669);color:#08130d}
+    .res-lose{background:linear-gradient(180deg,#ef4444,#b91c1c);color:#2b0506}
+
+    /* ===========================
+       Modal
+       =========================== */
+    .modal{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,0.5);z-index:10010}
+    .modal .panel{width:540px;max-width:96%;background:var(--panel);padding:16px;border-radius:12px}
+
+    /* ===========================
+       History list
+       =========================== */
+    .history-list{max-height:200px;overflow:auto}
+
+    /* ===========================
+       Responsive
+       =========================== */
+    @media (max-width:1000px){
+      .main{grid-template-columns:1fr}
+      .sidebar{order:2}
+      .chart-panel{order:1}
+    }
+
+    /* small helper */
+    .muted{color:var(--muted);font-size:13px}
+    .mid{font-size:18px;font-weight:700;color:var(--accent);display:flex;gap:8px;align-items:center}
+  </style>
+</head>
+<body>
+  <!-- ===========================
+       App shell
+       =========================== -->
+  <div class="app">
+    <header>
+      <div style="display:flex;align-items:center;gap:18px;width:100%">
+        <div style="display:flex;align-items:center;gap:10px">
+          <div class="brand">BTCVNDC </div>
+          <div class="muted" id="ohlcSummary">O... H... L... C...</div>
+        </div>
+
+        <div class="header-right">
+          <div id="tierBox" style="display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:8px;background:linear-gradient(180deg,#07121a,#061018);font-weight:800">
+            <span id="tierIcon">🪙</span>
+            <span id="tierName" style="color:var(--muted)">Đồng</span>
+          </div>
+          <div class="chip" id="balText">Số dư: 0 đ</div>
+          <button class="btn" id="openDepBtn" style="background:linear-gradient(90deg,#f59e0b,#fbbf24);">Nạp</button>
+          <button class="btn" id="openWitBtn" style="background:linear-gradient(90deg,#ef4444,#c0262e);color:#fff">Rút</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- ===========================
+         Main content
+         =========================== -->
+    <div class="main">
+      <!-- Chart panel -->
+      <div class="chart-panel">
+        <div class="chart-top">
+          <div style="display:flex;gap:12px;align-items:center">
+            <div style="font-weight:700">BTCVNDC</div>
+            <div class="muted" id="chartSubtitle">Giao Dịch Bitcoin</div>
+          </div>
+          <div class="legend">
+            <div class="chip">1m</div>
+            <div class="chip">Chỉ báo: EMA (5/12)</div>
+            <div class="chip timer-pill" id="roundTimer">01:00</div>
+          </div>
+        </div>
+
+        <div class="chart-canvas-wrap">
+          <canvas id="chart" class="chart" width="1200" height="520"></canvas>
+          <div class="y-axis" id="yaxis"></div>
+        </div>
+
+        <canvas id="volume" class="volume" width="1200" height="72"></canvas>
+
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div class="sentiment">
+            <div><strong>Tâm lý:</strong></div>
+            <div class="sent-bar" id="sentBar">
+              <div class="sent-up" id="sentUp"></div>
+              <div class="sent-down" id="sentDown"></div>
+            </div>
+            <div id="sentText" class="muted">Tăng 50% • Giảm 50% • Người tham gia: 0</div>
+          </div>
+
+          <div style="color:var(--muted)">
+            Phiên #<span id="roundNumber">1</span> • <span id="roundStatus">OPEN</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sidebar -->
+      <div class="sidebar">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div style="font-weight:700">Sổ lệnh</div>
+            <div class="muted" style="font-size:13px"> GIAO DỊCH</div>
+          </div>
+          <div style="margin-top:8px;color:var(--muted);font-size:13px">Sổ lệnh mock </div>
+        </div>
+
+        <div class="card">
+          <div style="font-weight:700;margin-bottom:6px">Đặt cược</div>
+          <div class="bet-panel">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+              <div class="chip" data-amt="10000">10k</div>
+              <div class="chip" data-amt="50000">50k</div>
+              <div class="chip" data-amt="100000">100k</div>
+              <div class="chip" data-amt="500000">500k</div>
+              <div class="chip" data-amt="10000000">10tr</div>
+              <div class="chip" data-amt="50000000">50tr</div>
+              <div class="chip" data-amt="allin">All-in</div>
+            </div>
+
+            <div style="display:flex;gap:8px;align-items:center">
+              <input id="betAmount" class="money" placeholder="Số tiền cược (đ)" />
+              <button class="btn up" id="placeUp">TĂNG</button>
+              <button class="btn down" id="placeDown">GIẢM</button>
+            </div>
+
+            <div id="myBetLine" style="color:var(--muted);margin-top:8px">Bạn chưa đặt cược</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div style="font-weight:700">Lịch sử cược (5 gần nhất)</div>
+            <div class="muted" style="font-size:12px">Tổng & thời gian</div>
+          </div>
+          <div class="history-list" id="betHistory" style="margin-top:8px"></div>
+        </div>
+
+        <div class="card">
+          <div style="font-weight:700">Lệnh rút</div>
+          <div id="witList" style="margin-top:8px;max-height:140px;overflow:auto"></div>
+        </div>
+      </div>
+    </div>
+
+    <footer></footer>
+  </div>
+
+  <!-- Result overlay -->
+  <div id="resultOverlay">
+    <div id="resultBox" class="res-box res-win">
+      <div id="resTitle">THẮNG</div>
+      <div id="resAmt" style="font-size:20px;margin-top:6px">+0 đ</div>
+      <div id="resSub" style="font-size:14px;margin-top:8px">Kết quả: TĂNG</div>
+    </div>
+  </div>
+
+  <!-- Deposit modal -->
+  <div class="modal" id="modalDep">
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>Nạp tiền (Mock)</h3>
+        <button id="closeDep">Đóng</button>
+      </div>
+
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+        <div style="padding:10px;border-radius:8px;background:var(--glass);display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div class="muted">Ngân hàng</div>
+            <div style="font-weight:800">MB BANK</div>
+          </div>
+          <div style="text-align:right">
+            <div class="muted">Số tài khoản</div>
+            <div style="font-weight:900" id="stkNumber">1108111111</div>
+          </div>
+        </div>
+
+        <div style="padding:8px;border-radius:8px;background:var(--glass)">
+          <div class="muted" style="margin-bottom:8px">Mệnh giá nhanh</div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <button class="chip dep-chip" data-amt="10000">10k</button>
+            <button class="chip dep-chip" data-amt="50000">50k</button>
+            <button class="chip dep-chip" data-amt="100000">100k</button>
+            <button class="chip dep-chip" data-amt="500000">500k</button>
+            <button class="chip dep-chip" data-amt="10000000">10tr</button>
+          </div>
+          <input id="depAmount" class="money" placeholder="Số tiền (VND)" style="margin-top:8px" />
+        </div>
+
+        <div style="padding:8px;border-radius:8px;background:var(--glass)">
+          <div class="muted" style="margin-bottom:8px">Tải ảnh biên lai (bắt buộc)</div>
+          <input id="depFile" type="file" accept="image/*" />
+          <img id="depPreview" style="display:none;margin-top:8px;max-height:160px;border-radius:8px" />
+        </div>
+
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button id="depSubmit" class="btn" style="background:linear-gradient(90deg,#16a34a,#059669);">Gửi yêu cầu</button>
+          <button id="depCancel" class="btn">Huỷ</button>
+        </div>
+
+        <div>
+          <h4 style="margin:8px 0 6px 0">Danh sách yêu cầu nạp</h4>
+          <div id="depList" style="max-height:160px;overflow:auto"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Withdraw modal -->
+  <div class="modal" id="modalWit">
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3>Rút tiền</h3>
+        <button id="closeWit">Đóng</button>
+      </div>
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:8px">
+        <input id="wBank" class="money" placeholder="Tên ngân hàng" />
+        <input id="wAcc" class="money" placeholder="Số tài khoản" />
+        <input id="wName" class="money" placeholder="Tên chủ tài khoản" />
+        <input id="wAmount" class="money" placeholder="Số tiền (VND)" />
+        <div style="display:flex;gap:8px;justify-content:flex-end">
+          <button id="wBtn" class="btn" style="background:linear-gradient(90deg,#ef4444,#c0262e);color:#fff">Tạo lệnh</button>
+          <button id="wCancel" class="btn">Huỷ</button>
+        </div>
+        <div style="margin-top:6px">
+          <h4 style="margin:6px 0">Lịch sử rút</h4>
+          <div id="witListModal" style="max-height:160px;overflow:auto"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===========================
+       Script
+       =========================== -->
+  <script>
+    /* =======================================================
+       FULL JAVASCRIPT: Candles, Active Candle, Sentiment,
+       Betting logic (aggregate bets in 60s), deposit/withdraw
+       ======================================================= */
+
+    /***********************************************************************
+     * 1) Utility helpers
+     ***********************************************************************/
+    function clamp(v,a,b){ return Math.max(a, Math.min(b, v)); }
+    function fmt(n){ return Number(n).toLocaleString('vi-VN'); }
+    function nowSec(){ return Math.floor(Date.now()/1000); }
+    function el(id){ return document.getElementById(id); }
+
+    /***********************************************************************
+     * 2) Generate mock OHLC data
+     *
+     *    genOHLC(count) -> array of candles {o,h,l,c,vol,time}
+     ***********************************************************************/
+    function genOHLC(count){
+      const out = [];
+      const aligned = nowSec() - (nowSec() % 60);
+      const start = aligned - (count - 1) * 60;
+      let price = 2655000000 + Math.random() * 20000000;
+      for(let i=0;i<count;i++){
+        const t = start + i*60;
+        const open = Math.round(price);
+        const close = Math.round(open + (Math.random()-0.45) * 1500000);
+        const high = Math.round(Math.max(open,close) + Math.random()*900000);
+        const low = Math.round(Math.min(open,close) - Math.random()*900000);
+        const vol = Math.round((Math.random()*3 + 0.2) * 1e9);
+        out.push({o:open,h:high,l:low,c:close,vol:vol,time:t});
+        price = close;
+      }
+      return out;
+    }
+
+    /***********************************************************************
+     * 3) State variables (game state)
+     ***********************************************************************/
+    let ohlc = genOHLC(140);         // historical candles (we'll push finalized candles here)
+    const VISIBLE = 80;              // number of visible candles on canvas
+    let activeCandle = null;         // currently moving candle (represents the new minute)
+    let lastFrame = performance.now();
+
+    // betting state
+    let balance = 0;           // in VND (mock)
+    let roundIndex = 1;
+    const roundDuration = 60;        // seconds per round
+    let roundLeft = roundDuration;
+    let roundTimerId = null;
+    let placingLocked = false;
+
+    // aggregated bets for the current round
+    let roundBets = {
+      upAmount: 0,
+      downAmount: 0,
+      upCount: 0,
+      downCount: 0,
+      perUser: []   // each entry {side,amount,time}
+    };
+
+    // bet history (keep 5 most recent)
+    const betHistory = [];
+
+    // deposits / withdrawals arrays (mock)
+    const deposits = [];
+    const withdrawalsArr = [];
+
+    /***********************************************************************
+     * 4) Canvas setup (chart + volume)
+     ***********************************************************************/
+    const chartCanvas = el('chart');
+    const volCanvas = el('volume');
+    const yaxis = el('yaxis');
+
+    function resizeCanvases(){
+      [chartCanvas, volCanvas].forEach(c=>{
+        c.width = c.clientWidth * devicePixelRatio;
+        c.height = c.clientHeight * devicePixelRatio;
+        const ctx = c.getContext('2d');
+        ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+      });
+    }
+    window.addEventListener('resize', ()=>{ resizeCanvases(); drawEverything(); });
+    resizeCanvases();
+
+    /***********************************************************************
+     * 5) Drawing helpers for candles, volume, SMA lines, and timer pill
+     ***********************************************************************/
+    CanvasRenderingContext2D.prototype.roundRect = function(x,y,w,h,r){
+      if(w<2*r) r=w/2;
+      if(h<2*r) r=h/2;
+      this.beginPath();
+      this.moveTo(x+r,y);
+      this.arcTo(x+w,y,x+w,y+h,r);
+      this.arcTo(x+w,y+h,x,y+h,r);
+      this.arcTo(x,y+h,x,y,r);
+      this.arcTo(x,y,x+w,y,r);
+      this.closePath();
+      return this;
+    };
+
+    function computeSMA(arr, len){
+      const res = new Array(arr.length).fill(null);
+      let sum = 0;
+      for(let i=0;i<arr.length;i++){
+        sum += arr[i].c;
+        if(i>=len) sum -= arr[i-len].c;
+        if(i>=len-1) res[i] = sum / len;
+      }
+      return res;
+    }
+
+    function drawEverything(shiftProgress=0, customSlice=null){
+      drawChart(shiftProgress, customSlice);
+      drawVolume(shiftProgress, customSlice);
+    }
+
+    function drawChart(shiftProgress=0, customSlice=null){
+      const ctx = chartCanvas.getContext('2d');
+      const w = chartCanvas.clientWidth, h = chartCanvas.clientHeight;
+      ctx.clearRect(0,0,w,h);
+
+      const paddingLeft = 50, paddingRight = 10, paddingTop = 10, paddingBottom = 90;
+      const availW = w - paddingLeft - paddingRight;
+      const availH = h - paddingTop - paddingBottom;
+
+      const slice = customSlice || ohlc.slice(-VISIBLE);
+      if(slice.length === 0) return;
+
+      // get min/max
+      const highs = slice.map(d=>d.h), lows = slice.map(d=>d.l);
+      const maxP = Math.max(...highs);
+      const minP = Math.min(...lows);
+
+      // horizontal grid lines
+      ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+      for(let i=0;i<6;i++){
+        const y = paddingTop + (availH/5) * i + 0.5;
+        ctx.beginPath(); ctx.moveTo(paddingLeft, y); ctx.lineTo(paddingLeft + availW, y); ctx.stroke();
+      }
+
+      const xStep = availW / VISIBLE;
+      function scaleY(p){
+        return paddingTop + (maxP - p) / (maxP - minP) * availH;
+      }
+
+      // draw candles with nicer gradient + subtle border (3D-ish)
+      for(let i=0;i<slice.length;i++){
+        const d = slice[i];
+        const xBase = paddingLeft + i*xStep + xStep*0.5 - shiftProgress * xStep;
+        const yOpen = scaleY(d.o);
+        const yClose = scaleY(d.c);
+        const yHigh = scaleY(d.h);
+        const yLow = scaleY(d.l);
+        const candleW = Math.max(6, Math.min(14, xStep * 0.6));
+
+        // wick
+        ctx.beginPath();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(180,190,200,0.12)';
+        ctx.moveTo(xBase, yHigh + 0.5);
+        ctx.lineTo(xBase, yLow - 0.5);
+        ctx.stroke();
+
+        const top = Math.min(yOpen, yClose);
+        const height = Math.max(1, Math.abs(yClose - yOpen));
+
+        if(d.c >= d.o){
+          // green gradient for up candles
+          const g = ctx.createLinearGradient(0, top, 0, top + height);
+          g.addColorStop(0, '#2ff6b6');
+          g.addColorStop(0.5, '#06d38f');
+          g.addColorStop(1, '#0aa77e');
+          ctx.fillStyle = g;
+          ctx.fillRect(xBase - candleW/2, top, candleW, height);
+
+          // subtle border to give depth
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(0,80,50,0.6)';
+          ctx.strokeRect(xBase - candleW/2 + 0.5, top + 0.5, candleW - 1, height - 1);
+
+        } else {
+          // red gradient for down candles
+          const g2 = ctx.createLinearGradient(0, top, 0, top + height);
+          g2.addColorStop(0, '#ff8fb2');
+          g2.addColorStop(0.5, '#ff4c80');
+          g2.addColorStop(1, '#be1334');
+          ctx.fillStyle = g2;
+          ctx.fillRect(xBase - candleW/2, top, candleW, height);
+
+          ctx.lineWidth = 1;
+          ctx.strokeStyle = 'rgba(80,10,30,0.6)';
+          ctx.strokeRect(xBase - candleW/2 + 0.5, top + 0.5, candleW - 1, height - 1);
+        }
+      }
+
+      // draw two indicator lines (moving averages) to act like "dây" overlay
+      const smaShort = computeSMA(slice, 5);
+      const smaLong = computeSMA(slice, 12);
+
+      ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      // short SMA (blue)
+      ctx.beginPath(); ctx.strokeStyle = 'rgba(20,150,255,0.95)';
+      for(let i=0;i<slice.length;i++){
+        if(smaShort[i] === null) continue;
+        const x = paddingLeft + i*xStep + xStep*0.5 - shiftProgress * xStep;
+        const y = scaleY(smaShort[i]);
+        if(i === 0 || smaShort[i-1] === null) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
+
+      // long SMA (pink)
+      ctx.beginPath(); ctx.strokeStyle = 'rgba(255,100,160,0.95)';
+      for(let i=0;i<slice.length;i++){
+        if(smaLong[i] === null) continue;
+        const x = paddingLeft + i*xStep + xStep*0.5 - shiftProgress * xStep;
+        const y = scaleY(smaLong[i]);
+        if(i === 0 || smaLong[i-1] === null) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
+
+      // draw vertical dashed guide for latest active candle
+      try{
+        const lastIdx = slice.length - 1;
+        const xLast = paddingLeft + lastIdx*xStep + xStep*0.5 - shiftProgress * xStep;
+        ctx.save(); ctx.setLineDash([4,6]); ctx.beginPath(); ctx.strokeStyle = 'rgba(180,190,200,0.06)'; ctx.moveTo(xLast, paddingTop); ctx.lineTo(xLast, paddingTop + availH); ctx.stroke(); ctx.restore();
+        // draw small countdown pill near active candle
+        try{
+          const tx = xLast;
+          const ty = paddingTop + availH + 16;
+          ctx.font = '12px Inter, Arial';
+          ctx.textAlign = 'center';
+          const timeText = (typeof roundLeft !== 'undefined') ? (String(Math.floor(roundLeft/60)).padStart(2,'0') + ':' + String(roundLeft%60).padStart(2,'0')) : '';
+          const measure = ctx.measureText(timeText);
+          const wbox = measure.width + 20;
+          ctx.fillStyle = 'rgba(0,0,0,0.6)';
+          ctx.roundRect(tx - wbox/2, ty - 18, wbox, 26, 8);
+          ctx.fill();
+          ctx.fillStyle = '#fff';
+          ctx.fillText(timeText, tx, ty);
+        }catch(e){}
+      }catch(e){}
+      // update y-axis numbers (human readable) - keep 6 ticks
+      yaxis.innerHTML='';
+      for(let i=0;i<6;i++){
+        const p = Math.round(minP + (maxP - minP) * (5 - i) / 5);
+        const div = document.createElement('div');
+        div.style.color = 'var(--muted)';
+        div.style.fontSize = '12px';
+        div.style.height = '20px';
+        div.textContent = fmt(p);
+        yaxis.appendChild(div);
+      }
+
+      // update OHLC summary from last real candle (or active if provided)
+      const last = (customSlice ? customSlice[customSlice.length-1] : ohlc[ohlc.length-1]);
+      if(last){
+        el('ohlcSummary').textContent = `O${fmt(last.o)} H${fmt(last.h)} L${fmt(last.l)} C${fmt(last.c)}`;
+      }
+    }
+
+    function drawVolume(shiftProgress=0, customSlice=null){
+      const ctx = volCanvas.getContext('2d');
+      const w = volCanvas.clientWidth, h = volCanvas.clientHeight;
+      ctx.clearRect(0,0,w,h);
+      const slice = customSlice || ohlc.slice(-VISIBLE);
+      const availW = w - 60;
+      const H = h;
+      const maxVol = Math.max(...slice.map(d=>d.vol));
+      const xStep = availW / VISIBLE;
+
+      // draw bars with subtle top highlight so it looks 3D
+      for(let i=0;i<slice.length;i++){
+        const d = slice[i];
+        const barH = (d.vol / maxVol) * (H - 8);
+        const x = 50 + i*xStep + xStep*0.12;
+        const bw = Math.max(3, xStep*0.7);
+        const g = ctx.createLinearGradient(0, H - barH, 0, H);
+        if(d.c >= d.o){
+          g.addColorStop(0, '#2ff6b6'); g.addColorStop(1,'#06d38f');
+        } else {
+          g.addColorStop(0, '#ff8fb2'); g.addColorStop(1,'#ff4c80');
+        }
+        ctx.fillStyle = g;
+        ctx.fillRect(x, H - barH - 2, bw, barH);
+
+        // subtle top gloss
+        ctx.fillStyle = 'rgba(255,255,255,0.06)';
+        ctx.fillRect(x, H - barH - 2, bw, Math.max(1, Math.min(5, barH*0.08)));
+      }
+
+      // small left labels for volume scale (right-most shows max approximate)
+      ctx.font = '12px Inter, Arial';
+      ctx.fillStyle = 'rgba(200,210,220,0.6)';
+      ctx.textAlign = 'right';
+      ctx.fillText(Math.round(maxVol/1e6) + ' M', w - 8, 12);
+    }
+
+    /***********************************************************************
+     * 6) Active candle generation & RAF loop
+     *
+     *    The active candle updates continuously (per frame).
+     *    Each frame we:
+     *      - update activeCandle.c with some noise + offset
+     *      - draw chart/volume with active candle appended to slice
+     *      - update sentiment display based on active candle
+     *      - finalize active candle when elapsed >= 60s and push to ohlc
+     ***********************************************************************/
+    function startActiveCandle(){
+      const last = ohlc[ohlc.length-1] || {c:2655000000, time: nowSec()-60};
+      const base = last.c;
+      const nextTime = (last.time || nowSec()) + 60 - ((last.time || nowSec()) % 60);
+      const targetOffset = (Math.random()-0.5) * 1800000;
+      const midOffset = targetOffset * (0.4 + Math.random()*0.4);
+      const volatility = 120000 + Math.random()*240000;
+      activeCandle = { o: base, h: base, l: base, c: base, vol: Math.round((Math.random()*2 + 0.2) * 1e9), createdAt: performance.now(), targetOffset, midOffset, volatility, time: nextTime };
+    }
+    startActiveCandle();
+
+    function rafLoop(now){
+      const dt = Math.max(0.001, (now - lastFrame) / 1000);
+      lastFrame = now;
+      if(!activeCandle) startActiveCandle();
+      const elapsed = now - activeCandle.createdAt;
+      const t = clamp(elapsed / 60000, 0, 1);
+      // smoothstep to make movement smoother
+      function smoothstep(x){ return x*x*(3-2*x); }
+      const a = smoothstep(clamp(t/0.45, 0, 1));
+      const b = smoothstep(clamp((t-0.45)/0.55, 0, 1));
+      const offset = (1-a)*0 + a*activeCandle.midOffset*(1 - Math.max(0, (t-0.45)/0.55)) + b*activeCandle.targetOffset;
+      const noise = (Math.random()-0.5) * activeCandle.volatility * 0.6 * Math.sqrt(dt);
+      const delta = offset * 0.001 + noise;
+      const newC = Math.max(1, Math.round(activeCandle.c + delta));
+      activeCandle.c = newC;
+      activeCandle.h = Math.max(activeCandle.h, newC);
+      activeCandle.l = Math.min(activeCandle.l, newC);
+      activeCandle.vol += Math.round(Math.random() * 3e7 * dt);
+
+      const closedSlice = ohlc.slice(-(VISIBLE-1));
+      const toDraw = closedSlice.slice();
+      toDraw.push(activeCandle);
+
+      // draw
+      drawEverything(t, toDraw);
+
+      // update sentiment (every frame, so needle moves with candle)
+      updateSentimentDisplay(activeCandle);
+
+      // update timer UI text at top
+      if(typeof roundLeft !== 'undefined'){
+        const mm = String(Math.floor(roundLeft/60)).padStart(2,'0');
+        const ss = String(roundLeft%60).padStart(2,'0');
+        el('roundTimer').textContent = mm + ':' + ss;
+      }
+
+      // if elapsed reaches 60s, finalize candle
+      if(elapsed >= 60000){
+        // small final nudge for closings
+        activeCandle.c += (Math.random() < 0.5 ? 1 : -1) * Math.round(Math.random()*220000);
+        activeCandle.h = Math.max(activeCandle.h, activeCandle.c);
+        activeCandle.l = Math.min(activeCandle.l, activeCandle.c);
+        // push finalized candle
+        ohlc.push({ o: activeCandle.o, h: activeCandle.h, l: activeCandle.l, c: activeCandle.c, vol: activeCandle.vol, time: activeCandle.time });
+        if(ohlc.length > 2000) ohlc.shift();
+        startActiveCandle();
+      }
+      requestAnimationFrame(rafLoop);
+    }
+    requestAnimationFrame(rafLoop);
+
+    /***********************************************************************
+     * 7) Sentiment calculation & UI update
+     *
+     *    updateSentimentDisplay(active)
+     *    - baseUp := percentage of closed visible candles that are up
+     *    - activeDelta := derived from (active.c - active.o) relative to active.o
+     *    - combine: combined = baseUp + activeDelta * weight (clamped)
+     *
+     *    This makes the sentiment move continuously with the running candle.
+     ***********************************************************************/
+    function updateSentimentDisplay(active){
+      const visible = ohlc.slice(-VISIBLE);
+      const upCount = visible.filter(d => d.c >= d.o).length;
+      const baseUp = (visible.length > 0) ? (upCount / visible.length) * 100 : 50;
+
+      // activeDelta: convert price change to percentage points (sensitivity scale)
+      let activeDelta = 0;
+      if(active && typeof active.o === 'number'){
+        const rawPct = (active.c - active.o) / Math.max(1, active.o) * 100; // small percent like 0.05
+        const scale = 30; // tweak to change sensitivity; higher => sentiment reacts more to small price moves
+        activeDelta = rawPct * scale;
+        activeDelta = clamp(activeDelta, -40, 40);
+      }
+
+      const combined = clamp(baseUp + activeDelta * 0.7, 2, 98);
+      const upPct = Math.round(combined);
+      const downPct = 100 - upPct;
+
+      // update DOM
+      el('sentUp').style.width = upPct + '%';
+      el('sentDown').style.width = downPct + '%';
+      el('sentText').textContent = `Tăng ${upPct}% • Giảm ${downPct}% • Người tham gia: ${roundBets.upCount + roundBets.downCount}`;
+    }
+
+    /***********************************************************************
+     * 8) Betting flow:
+     *    - placeBet(side): aggregate into roundBets, deduct balance immediately
+     *    - multiple bets in the same round (60s) are aggregated
+     *    - finalizeRound(): determine winning side (70% favor majority), pay winners 2x
+     ***********************************************************************/
+    function updateTierDisplay(){
+      const use = balance;
+      const tiers = [
+        {id:'Vương', min:10000000000, sym:'👑'},
+        {id:'Kim', min:1000000000, sym:'💎'},
+        {id:'Vàng', min:100000000, sym:'🥇'},
+        {id:'Bạc', min:10000000, sym:'🥈'},
+        {id:'Đồng', min:0, sym:'🪙'}
+      ];
+      let chosen = tiers[4];
+      for(const t of tiers){
+        if(use >= t.min){ chosen = t; break; }
+      }
+      el('tierIcon').textContent = chosen.sym;
+      el('tierName').textContent = chosen.id;
+      el('balText').textContent = 'Số dư: ' + fmt(balance) + ' đ';
+    }
+    updateTierDisplay();
+
+    function startRound(){
+      if(roundTimerId) return;
+      el('roundNumber').textContent = String(roundIndex);
+      roundLeft = roundDuration;
+      el('roundStatus').textContent = 'OPEN';
+      placingLocked = false;
+      // create countdown interval
+      roundTimerId = setInterval(()=>{
+        roundLeft--;
+        if(roundLeft <= 0){
+          clearInterval(roundTimerId);
+          roundTimerId = null;
+          finalizeRound();
+        }
+      }, 1000);
+    }
+    startRound();
+
+    function placeBet(side){
+      if(placingLocked){ alert('Đang khoá đặt (vòng chuẩn bị/đóng)'); return; }
+      const v = Number((el('betAmount').value||'0').toString().replace(/[^0-9]/g,'')) || 0;
+      if(v <= 0){ alert('Nhập số tiền cược hợp lệ'); return; }
+      if(v > balance){ alert('Số dư không đủ'); return; }
+      // deduct and aggregate
+      balance -= v;
+      if(side === 'UP'){ roundBets.upAmount += v; roundBets.upCount++; roundBets.perUser.push({side:'UP', amount:v, time:new Date().toLocaleTimeString()}); }
+      else { roundBets.downAmount += v; roundBets.downCount++; roundBets.perUser.push({side:'DOWN', amount:v, time:new Date().toLocaleTimeString()}); }
+      el('myBetLine').textContent = `Bạn đã đặt: Tăng ${fmt(roundBets.upAmount)} đ • Giảm ${fmt(roundBets.downAmount)} đ`;
+      el('betAmount').value = '';
+      updateTierDisplay();
+      // update sentiment UI (participant count)
+      updateSentimentDisplay(activeCandle);
+    }
+
+    el('placeUp').addEventListener('click', ()=> placeBet('UP'));
+    el('placeDown').addEventListener('click', ()=> placeBet('DOWN'));
+
+    // chips: click to set/add bet amount
+    let lastChip = null;
+    document.querySelectorAll('.chip[data-amt]').forEach(ch => {
+      ch.addEventListener('click', ()=>{
+        const v = ch.getAttribute('data-amt');
+        const inp = el('betAmount');
+        const cur = Number((inp.value||'0').toString().replace(/[^0-9]/g,''))||0;
+        if(v === 'allin'){ inp.value = String(balance); lastChip = 'allin'; }
+        else {
+          const base = Number(v) || 0;
+          if(lastChip === v) inp.value = String(cur <= 0 ? base : cur + base);
+          else inp.value = String(base);
+          lastChip = v;
+        }
+      });
+    });
+
+    function finalizeRound(){
+      placingLocked = true;
+      el('roundStatus').textContent = 'CLOSING';
+
+      // determine winning side:
+      // if there are bets, favor majority with 70% probability; otherwise use last candle close direction
+      let winningSide = null;
+      const totalBets = roundBets.upAmount + roundBets.downAmount;
+      if(totalBets > 0){
+        if(roundBets.upAmount > roundBets.downAmount){
+          winningSide = (Math.random() < 0.7) ? 'UP' : 'DOWN';
+        } else if(roundBets.downAmount > roundBets.upAmount){
+          winningSide = (Math.random() < 0.7) ? 'DOWN' : 'UP';
+        } else {
+          winningSide = (Math.random() < 0.5) ? 'UP' : 'DOWN';
+        }
+      } else {
+        const lastClosed = ohlc[ohlc.length-1];
+        winningSide = (lastClosed && lastClosed.c >= lastClosed.o) ? 'UP' : 'DOWN';
+      }
+
+      // calculate payouts: winners get 2× stake (return stake + same amount)
+      let payoutTotal = 0;
+      let stakeTotal = 0;
+      for(const u of roundBets.perUser){
+        stakeTotal += u.amount;
+        if(u.side === winningSide) payoutTotal += Math.round(u.amount * 2);
+      }
+
+      // apply payout
+      balance += payoutTotal;
+      updateTierDisplay();
+
+      // push to bet history
+      const hist = {
+        id: Date.now(),
+        round: roundIndex,
+        result: winningSide,
+        upAmount: roundBets.upAmount,
+        downAmount: roundBets.downAmount,
+        payout: payoutTotal,
+        stake: stakeTotal,
+        time: new Date().toLocaleTimeString()
+      };
+      betHistory.unshift(hist);
+      if(betHistory.length > 5) betHistory.pop();
+      renderBetHistory();
+
+      // show overlay result
+      showResultOverlay(winningSide === 'UP', payoutTotal - stakeTotal, stakeTotal);
+
+      // reset rounds state
+      roundBets = { upAmount: 0, downAmount: 0, upCount:0, downCount:0, perUser: [] };
+      el('myBetLine').textContent = 'Bạn chưa đặt cược';
+      el('roundStatus').textContent = 'COOLDOWN';
+
+      // next round after small cooldown
+      setTimeout(()=>{ roundIndex++; el('roundNumber').textContent = String(roundIndex); el('roundStatus').textContent = 'OPEN'; startRound(); }, 5000);
+    }
+
+    function showResultOverlay(up, net, stake){
+      const overlay = el('resultOverlay');
+      const box = el('resultBox');
+      const title = el('resTitle'), amt = el('resAmt'), sub = el('resSub');
+      box.classList.remove('res-win','res-lose');
+      if(net > 0){
+        box.classList.add('res-win');
+        title.textContent = 'THẮNG';
+        amt.textContent = '+' + fmt(net) + ' đ';
+        sub.textContent = 'Kết quả: ' + (up ? 'TĂNG' : 'GIẢM');
+      } else {
+        box.classList.add('res-lose');
+        title.textContent = 'THUA';
+        amt.textContent = '-' + fmt(stake) + ' đ';
+        sub.textContent = 'Kết quả: ' + (up ? 'TĂNG' : 'GIẢM');
+      }
+      overlay.style.display = 'flex';
+      setTimeout(()=> overlay.style.display = 'none', 7000);
+    }
+
+    function renderBetHistory(){
+      const box = el('betHistory');
+      box.innerHTML = '';
+      for(const h of betHistory){
+        const item = document.createElement('div');
+        item.style.padding = '8px'; item.style.marginBottom = '8px'; item.style.background = 'rgba(255,255,255,0.02)'; item.style.borderRadius = '8px';
+        item.innerHTML = `
+          <div style="display:flex;justify-content:space-between">
+            <div>
+              <div style="font-weight:800">${h.time} • Phiên #${h.round}</div>
+              <div style="color:var(--muted);font-size:12px">Tăng: ${fmt(h.upAmount)} • Giảm: ${fmt(h.downAmount)}</div>
+            </div>
+            <div style="text-align:right">
+              <div style="font-weight:900">${h.result === 'UP' ? 'TĂNG' : 'GIẢM'}</div>
+              <div style="color:var(--muted);font-size:12px">Payout: ${fmt(h.payout)} đ</div>
+            </div>
+          </div>
+        `;
+        box.appendChild(item);
+      }
+    }
+
+    /***********************************************************************
+     * 9) Deposit & Withdraw handlers (mock) - resets form after submit
+     ***********************************************************************/
+    el('copyStk')?.addEventListener('click', async ()=>{
+      const txt = (el('stkNumber').textContent||'').trim();
+      try{
+        if(navigator.clipboard && navigator.clipboard.writeText){ await navigator.clipboard.writeText(txt); alert('Đã sao chép STK: ' + txt); return; }
+      }catch(e){}
+      try{
+        const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); alert('Đã sao chép STK: ' + txt);
+      }catch(e){ alert('Không thể sao chép — vui lòng copy thủ công'); }
+    });
+
+    // quick deposit chips
+    document.querySelectorAll('.dep-chip').forEach(btn => {
+      btn.addEventListener('click', ()=>{
+        const v = btn.getAttribute('data-amt');
+        const cur = Number((el('depAmount').value||'0').toString().replace(/[^0-9]/g,''))||0;
+        if(v === 'allin'){ el('depAmount').value = String(balance); }
+        else {
+          const base = Number(v)||0;
+          if(String(el('depAmount').value) === String(base)) el('depAmount').value = String(cur + base);
+          else el('depAmount').value = String(base);
+        }
+      });
+    });
+
+    el('depFile').addEventListener('change', (e)=>{
+      const f = e.target.files[0], img = el('depPreview');
+      if(!f){ if(img){ img.style.display='none'; img.src=''; } return; }
+      img.src = URL.createObjectURL(f); img.style.display = 'block'; img.onload = ()=> URL.revokeObjectURL(img.src);
+    });
+
+    function renderDepList(){
+      const box = el('depList'); box.innerHTML = '';
+      for(const d of deposits){
+        const elDiv = document.createElement('div');
+        elDiv.style.padding = '8px'; elDiv.style.marginBottom = '8px'; elDiv.style.background = 'rgba(255,255,255,0.02)'; elDiv.style.borderRadius = '8px';
+        elDiv.innerHTML = `<div style="display:flex;justify-content:space-between"><div><div style="font-weight:800">+${fmt(d.amount)} đ</div><div style="color:var(--muted);font-size:12px">${d.time}</div></div><div style="font-weight:800;color:${d.status==='ĐANG DUYỆT'?'#f59e0b':'#22c55e'}">${d.status}</div></div>`;
+        box.appendChild(elDiv);
+      }
+    }
+
+    el('depSubmit').addEventListener('click', ()=>{
+      const amt = Number((el('depAmount').value||'0').toString().replace(/[^0-9]/g,''))||0;
+      const file = el('depFile').files && el('depFile').files[0];
+      if(amt <= 0){ alert('Nhập số tiền nạp hợp lệ'); return; }
+      if(!file){ alert('Vui lòng tải ảnh biên lai'); return; }
+      const tx = { id: Date.now(), amount: amt, time: new Date().toLocaleString('vi-VN'), status: 'ĐANG DUYỆT' };
+      deposits.unshift(tx);
+      renderDepList();
+      // preview tier (temporary)
+      updateTierDisplay();
+      // reset form (user asked: "lịch sử nạp gửi ảnh số tiền nạp sẽ reset sau khi gửi yêu cầu")
+      el('depAmount').value = '';
+      el('depFile').value = '';
+      el('depPreview').style.display = 'none';
+      el('modalDep').style.display = 'none';
+      alert('Yêu cầu nạp đã gửi (mock). Hệ thống sẽ xử lý trong 60s (mock).');
+
+      // mock: after 60s, mark success and credit balance
+      setTimeout(()=>{
+        const t = deposits.find(x=>x.id === tx.id); if(!t) return;
+        t.status = 'THÀNH CÔNG';
+        balance += t.amount;
+        renderDepList();
+        updateTierDisplay();
+        alert('Nạp mock thành công: +' + fmt(t.amount) + ' đ');
+      }, 60000);
+    });
+
+    el('openDepBtn').addEventListener('click', ()=> el('modalDep').style.display = 'flex');
+    el('closeDep').addEventListener('click', ()=> el('modalDep').style.display = 'none');
+    el('depCancel').addEventListener('click', ()=> el('modalDep').style.display = 'none');
+
+    // Withdraw
+    function renderWitList(){
+      const box = el('witList'); const boxModal = el('witListModal');
+      if(box) box.innerHTML = '';
+      if(boxModal) boxModal.innerHTML = '';
+      function makeItem(w){
+        const elDiv = document.createElement('div'); elDiv.style.padding='8px'; elDiv.style.marginBottom='8px'; elDiv.style.background='rgba(255,255,255,0.02)'; elDiv.style.borderRadius='8px';
+        elDiv.innerHTML = `<div style="display:flex;justify-content:space-between"><div><div style="font-weight:800">-${fmt(w.amount)} đ</div><div style="color:var(--muted);font-size:12px">${w.bank} • ${w.acc} • ${w.name} • ${w.time}</div></div><div style="font-weight:800;color:${w.status==='ĐANG XỬ LÝ'?'#f59e0b':'#22c55e'}">${w.status}</div></div>`;
+        return elDiv;
+      }
+      for(const w of withdrawalsArr){
+        const a = makeItem(w);
+        if(box) box.appendChild(a);
+        const b = makeItem(w);
+        if(boxModal) boxModal.appendChild(b);
+      }
+    }
+
+    el('wBtn').addEventListener('click', ()=>{
+      const bank = (el('wBank').value||'').trim();
+      const acc = (el('wAcc').value||'').trim();
+      const name = (el('wName').value||'').trim();
+      const amt = Number((el('wAmount').value||'0').toString().replace(/[^0-9]/g,''))||0;
+      if(!bank || !acc || !name || amt <= 0){ alert('Điền đầy đủ thông tin rút'); return; }
+      if(amt > balance){ alert('Số dư không đủ'); return; }
+      balance -= amt; updateTierDisplay();
+      const tx = { id: Date.now(), bank, acc, name, amount: amt, time: new Date().toLocaleTimeString(), status: 'ĐANG XỬ LÝ' };
+      withdrawalsArr.unshift(tx); renderWitList();
+      el('modalWit').style.display = 'none';
+      alert('Yêu cầu rút đã tạo. Trạng thái: ĐANG XỬ LÝ (mock).');
+      setTimeout(()=>{
+        const t = withdrawalsArr.find(x=>x.id === tx.id); if(!t) return; t.status = 'THÀNH CÔNG'; renderWitList(); alert('Rút mock THÀNH CÔNG: -' + fmt(t.amount) + ' đ');
+      }, 3600000); // 1 hour mock
+    });
+
+    el('openWitBtn').addEventListener('click', ()=> el('modalWit').style.display = 'flex');
+    el('closeWit').addEventListener('click', ()=> el('modalWit').style.display = 'none');
+    el('wCancel').addEventListener('click', ()=> el('modalWit').style.display = 'none');
+
+    /***********************************************************************
+     * 10) Misc: copy STK button fallback attach (if exists)
+     ***********************************************************************/
+    // Some UI elements may not exist in minimal builds; guard with optional chaining
+    try{ document.getElementById('copyStk')?.addEventListener('click', ()=>{}); }catch(e){}
+
+    /***********************************************************************
+     * 11) Init + debug helpers
+     ***********************************************************************/
+    // Render initial history (empty)
+    renderBetHistory();
+    renderDepList();
+    renderWitList();
+    updateTierDisplay();
+
+    // Small auto-refresh for orderbook or other UI if desired
+    setInterval(()=>{ /* reserved for future refresh tasks */ }, 3500);
+
+    // Expose some debug variables in window for easy tweaking in console
+    window._mock = {
+      ohlc, activeCandle, roundBets, betHistory, deposits, withdrawalsArr, updateSentimentDisplay, drawEverything
+    };
+
+    /***********************************************************************
+     * End of script
+     ***********************************************************************/
+  </script>
+</body>
+</html>
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Thông báo rút tiền + Chăm sóc KH</title>
+  <style>
+    :root{
+      --bg:#041018;
+      --panel:#0f1620;
+      --muted:#98a0ad;
+      --accent:#00c1a7;
+      --diamond1:#e8fbff;
+      --diamond2:#b9f2ff;
+      --gold:#ffd166;
+    }
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Arial;background:linear-gradient(180deg,#041016,#051018);color:#e6eef6}
+
+/* --- Notification (top center) from earlier --- */
+.notif-wrap{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:99990;pointer-events:none;display:flex;justify-content:center;align-items:center}
+.notif{pointer-events:auto;padding:0;margin:0;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;transform-origin:center}
+.icon{color:var(--gold);font-size:14px;line-height:1;filter:drop-shadow(0 2px 6px rgba(0,0,0,0.6))}
+.text{font-weight:800;font-size:13px;background:linear-gradient(90deg,var(--diamond1),var(--diamond2));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;text-shadow:0 2px 10px rgba(0,163,255,0.12),0 6px 22px rgba(185,242,255,0.08)}
+.amount{font-weight:900;margin-left:6px;font-size:13px;background:linear-gradient(90deg,#eaffff,#aeeaff);-webkit-background-clip:text;-webkit-text-fill-color:transparent;text-shadow:0 6px 18px rgba(185,242,255,0.12)}
+.hidden{opacity:0;transform:translateY(-6px) scale(0.98)}
+.enter{animation:enterAnim 300ms cubic-bezier(.2,.9,.2,1) forwards}
+.leave{animation:leaveAnim 300ms cubic-bezier(.2,.9,.2,1) forwards}
+@keyframes enterAnim {from{opacity:0;transform:translateY(-6px) scale(0.98);filter:blur(.8px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
+@keyframes leaveAnim {from{opacity:1;transform:translateY(0) scale(1)}to{opacity:0;transform:translateY(-6px) scale(0.98)}}
+
+/* --- Customer support floating icon (bottom-left) --- */
+.cs-btn {
+  position: fixed;
+  left: 18px;
+  bottom: 18px;
+  z-index: 99999;
+  width:48px;
+  height:48px;
+  border-radius:12px;
+  background: linear-gradient(135deg,#00c1a7,#00a3ff);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.6), 0 0 12px rgba(0,163,255,0.08);
+  cursor:pointer;
+  border: 2px solid rgba(255,255,255,0.06);
+}
+.cs-btn img { width:28px;height:20px; object-fit:cover; border-radius:3px; }
+.cs-btn .badge { position:absolute; right:6px; top:6px; width:10px;height:10px;border-radius:50%; background:#ffd166; box-shadow:0 2px 6px rgba(0,0,0,0.4); }
+
+/* popup card */
+.cs-popup {
+  position: fixed;
+  left: 18px;
+  bottom: 80px;
+  width:260px;
+  background: rgba(15,22,32,0.96);
+  border-radius:10px;
+  padding:10px;
+  color:#e6eef6;
+  box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+  border:1px solid rgba(255,255,255,0.03);
+  z-index:99999;
+  transform-origin: left bottom;
+  display:none;
+}
+.cs-popup.show { display:block; animation: popupIn 220ms ease; }
+@keyframes popupIn { from { transform: translateY(6px) scale(.98); opacity:0 } to { transform: translateY(0) scale(1); opacity:1 } }
+
+.cs-popup h4 { margin:0 0 8px 0; font-size:14px; display:flex; gap:8px; align-items:center }
+.cs-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px; border-radius:8px; background: linear-gradient(180deg, rgba(255,255,255,0.01), transparent); margin-bottom:8px; }
+.cs-left { display:flex; gap:10px; align-items:center; }
+.cs-avatar { width:36px; height:36px; border-radius:8px; background:linear-gradient(135deg,#00c1a7,#00a3ff); display:flex; align-items:center; justify-content:center; font-weight:800; color:#fff }
+.cs-info { font-weight:700 }
+.cs-small { font-size:12px; color:var(--muted); font-weight:600 }
+
+.cs-actions { display:flex; gap:8px; justify-content:flex-end; }
+.cs-btn-txt { background:transparent; border:1px solid rgba(255,255,255,0.06); padding:6px 8px; border-radius:8px; color:var(--muted); cursor:pointer; font-weight:700 }
+
+/* copy success toast small */
+.copy-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  background: rgba(0,0,0,0.7);
+  color: #e6eef6;
+  padding:8px 12px;
+  border-radius:8px;
+  font-weight:700;
+  display:none;
+  z-index:100000;
+}
+.copy-toast.show { display:block; animation: toastIn 220ms ease; }
+@keyframes toastIn { from { transform: translateX(-50%) translateY(8px); opacity:0 } to { transform: translateX(-50%) translateY(0); opacity:1 } }
+
+/* small responsive tweak */
+@media (max-width:420px){
+  .cs-popup { left: 10px; bottom:70px; width:86%; }
+}
+  </style>
+</head>
+<body>
+
+  <!-- Top-center notification (single-line colored text) -->
+  <div class="notif-wrap" aria-live="polite" aria-atomic="true">
+    <div id="notif" class="notif hidden" role="status">
+      <div class="icon">👑</div>
+      <div class="text" id="notifText"></div>
+    </div>
+  </div>
+
+  <!-- Customer Support floating button -->
+  <div class="cs-btn" id="csBtn" title="Hỗ trợ khách hàng">
+    <!-- you can replace the emoji/img with a small flag or icon -->
+    <img src="https://upload.wikimedia.org/wikipedia/commons/2/21/Flag_of_Vietnam.svg" alt="VN">
+    <div class="badge" aria-hidden="true"></div>
+  </div>
+
+  <!-- Customer Support popup -->
+  <div class="cs-popup" id="csPopup" role="dialog" aria-labelledby="csTitle" aria-hidden="true">
+    <h4 id="csTitle">Chăm sóc khách hàng</h4>
+
+    <div class="cs-row" style="align-items:center">
+      <div class="cs-left">
+        <div class="cs-avatar">FB</div>
+        <div>
+          <div class="cs-info">Facebook</div>
+          <div class="cs-small">Nhấn để mở</div>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        <a id="fbLink" class="cs-btn-txt" href="https://www.facebook.com/profile.php?id=61553714475311" target="_blank" rel="noopener">Mở</a>
+      </div>
+    </div>
+
+    <div class="cs-row">
+      <div class="cs-left">
+        <div class="cs-avatar">ZL</div>
+        <div>
+          <div class="cs-info">Zalo</div>
+          <div class="cs-small">Số: <span id="zaloNumber">0348308336</span></div>
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">
+        <button id="copyZalo" class="cs-btn-txt" title="Sao chép số Zalo">Sao chép</button>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px">
+      <button id="closeCs" class="cs-btn-txt">Đóng</button>
+    </div>
+  </div>
+
+  <!-- copy toast -->
+  <div id="copyToast" class="copy-toast" role="status" aria-live="polite">Đã sao chép</div>
+
+<script>
+/* ----- Notification mock (reuse previous behavior) ----- */
+const items = [
+  {name:"Vũ Thanh Tùng", amount:5410081290},
+  {name:"Trần Quốc Trung", amount:3669300740},
+  {name:"Đỗ Văn Kiên", amount:2416537195},
+  {name:"Trần Thị Bích", amount:2292502377},
+  {name:"Nguyễn Văn An", amount:180000000}
+];
+const notif = document.getElementById('notif');
+const notifText = document.getElementById('notifText');
+const DURATION = 4200;
+let idx = 0, intervalId = null;
+
+function fmtVND(n){ return n.toLocaleString('vi-VN') + ' đ'; }
+function build(item){ return `${item.name} vừa rút thành công <span class="amount">${fmtVND(item.amount)}</span>`; }
+
+function show(i){
+  notifText.innerHTML = build(items[i]);
+  notif.classList.remove('leave','hidden'); notif.classList.add('enter');
+  setTimeout(()=> notif.classList.remove('enter'), 320);
+  setTimeout(()=> { notif.classList.add('leave'); setTimeout(()=> notif.classList.remove('leave'),320); }, DURATION - 300);
+}
+
+function startLoop(){
+  show(idx);
+  intervalId = setInterval(()=>{ idx = (idx+1)%items.length; show(idx); }, DURATION);
+}
+startLoop();
+
+/* ----- Customer support popup behavior ----- */
+const csBtn = document.getElementById('csBtn');
+const csPopup = document.getElementById('csPopup');
+const closeCs = document.getElementById('closeCs');
+const copyBtn = document.getElementById('copyZalo');
+const copyToast = document.getElementById('copyToast');
+const zaloNumberEl = document.getElementById('zaloNumber');
+
+// toggle popup
+csBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const showing = csPopup.classList.contains('show');
+  if(showing){ csPopup.classList.remove('show'); csPopup.setAttribute('aria-hidden','true'); }
+  else { csPopup.classList.add('show'); csPopup.setAttribute('aria-hidden','false'); }
+});
+
+// close control
+closeCs.addEventListener('click', ()=>{ csPopup.classList.remove('show'); csPopup.setAttribute('aria-hidden','true'); });
+
+// copy Zalo number (clipboard)
+copyBtn.addEventListener('click', async ()=>{
+  const txt = zaloNumberEl.textContent.trim();
+  try {
+    if(navigator.clipboard && navigator.clipboard.writeText){
+      await navigator.clipboard.writeText(txt);
+    } else {
+      // fallback
+      const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+      document.execCommand('copy'); ta.remove();
+    }
+    // show small toast
+    copyToast.textContent = `Đã sao chép: ${txt}`; copyToast.classList.add('show');
+    setTimeout(()=> copyToast.classList.remove('show'), 1800);
+  } catch(err){
+    alert('Không thể sao chép — vui lòng copy thủ công: ' + txt);
+  }
+});
+
+// click outside to close popup
+document.addEventListener('click', (ev) => {
+  if(!csPopup.contains(ev.target) && !csBtn.contains(ev.target)){
+    csPopup.classList.remove('show'); csPopup.setAttribute('aria-hidden','true');
+  }
+});
+
+// drag support for csBtn (optional)
+(function(){
+  let dragging=false, ox=0, oy=0;
+  csBtn.addEventListener('mousedown', e=>{
+    dragging=true; ox = e.clientX - csBtn.getBoundingClientRect().left; oy = e.clientY - csBtn.getBoundingClientRect().top;
+    csBtn.style.transition = 'none';
+    e.preventDefault();
+  });
+  document.addEventListener('mousemove', e=>{
+    if(!dragging) return;
+    const l = Math.max(8, Math.min(window.innerWidth - csBtn.offsetWidth - 8, e.clientX - ox));
+    const b = Math.max(8, Math.min(window.innerHeight - csBtn.offsetHeight - 8, e.clientY - oy));
+    csBtn.style.left = l + 'px';
+    csBtn.style.top = b + 'px';
+    csBtn.style.bottom = 'auto'; // switch to absolute positioning
+    csPopup.style.left = (l) + 'px';
+    csPopup.style.bottom = (window.innerHeight - b + 40) + 'px';
+  });
+  document.addEventListener('mouseup', ()=>{ if(dragging){ dragging=false; csBtn.style.transition='box-shadow .2s'; } });
+})();
+
+</script>
+</body>
+</html>
